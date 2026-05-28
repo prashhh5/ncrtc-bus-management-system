@@ -1,0 +1,60 @@
+version: "3.9"
+
+services:
+  db:
+    image: postgis/postgis:15-3.3
+    environment:
+      POSTGRES_USER: ncrtc
+      POSTGRES_PASSWORD: ncrtc_pass
+      POSTGRES_DB: ncrtcdb
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ncrtc -d ncrtcdb"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+  backend:
+    build: ./backend
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://ncrtc:ncrtc_pass@db:5432/ncrtcdb
+      SECRET_KEY: dev-secret-key-please-change-in-production
+      ALGORITHM: HS256
+      ACCESS_TOKEN_EXPIRE_MINUTES: 1440
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend:/app
+    restart: on-failure
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: http://localhost:8000
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+
+  tick:
+    build:
+      context: ./backend
+      dockerfile: ../tick/Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://ncrtc:ncrtc_pass@db:5432/ncrtcdb
+    volumes:
+      - ./tick:/app/tick
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
